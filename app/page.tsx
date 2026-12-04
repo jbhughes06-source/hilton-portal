@@ -105,17 +105,12 @@ export default function Home() {
     setTimeout(() => setEmeraldAnim(false), 1500)
   }
 
-  const today = new Date().toDateString()
-  const todaysUploads = assignments.filter(a => 
-    a.photo_url && a.completed_date && new Date(a.completed_date).toDateString() === today
-  ).length
-  const canClaimThreeUploads = todaysUploads >= 3 && !tasks.threeUploads
-
-  const overallGrades = assignments
-    .filter(a => a.title === 'Overall class grade' && a.subject)
-    .map(a => ({ subject: a.subject!, grade: a.grade || '—' }))
-
-  const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
+  const getTodaysUploads = () => {
+    const today = new Date().toDateString()
+    return assignments.filter(a => 
+      a.photo_url && a.completed_date && new Date(a.completed_date).toDateString() === today
+    ).length
+  }
 
   const getThisWeekCompleted = () => {
     const oneWeekAgo = new Date()
@@ -131,7 +126,15 @@ export default function Home() {
   if (loading) return <div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>
   if (!user) return null
 
+  const todaysUploads = getTodaysUploads()
+  const canClaimThreeUploads = todaysUploads >= 3 && !tasks.threeUploads
   const thisWeekCompleted = getThisWeekCompleted()
+
+  const overallGrades = assignments
+    .filter(a => a.title === 'Overall class grade' && a.subject)
+    .map(a => ({ subject: a.subject!, grade: a.grade || '—' }))
+
+  const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
 
   return (
     <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh', position: 'relative' }}>
