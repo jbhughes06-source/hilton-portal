@@ -21,6 +21,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<any>(null)
   const [uploading, setUploading] = useState<string | null>(null)
+  const [successId, setSuccessId] = useState<string | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -48,6 +49,7 @@ export default function Home() {
 
   const handleUpload = async (assignmentId: string, file: File) => {
     setUploading(assignmentId)
+    setSuccessId(null)
     const fileExt = file.name.split('.').pop()
     const fileName = `${assignmentId}-${Date.now()}.${fileExt}`
     const filePath = `${fileName}`
@@ -72,7 +74,18 @@ export default function Home() {
       .eq('id', assignmentId)
 
     setUploading(null)
+    setSuccessId(assignmentId)
+    setTimeout(() => setSuccessId(null), 4000)
     fetchAssignments()
+  }
+
+  const getStars = (gradeStr: string) => {
+    const grade = parseFloat(gradeStr)
+    if (isNaN(grade)) return ''
+    if (grade >= 95) return '★★★'
+    if (grade >= 90) return '★★'
+    if (grade >= 80) return '★'
+    return ''
   }
 
   const overallGrades = assignments
@@ -98,7 +111,25 @@ export default function Home() {
   const thisWeekCompleted = getThisWeekCompleted()
 
   return (
-    <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh' }}>
+    <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh', position: 'relative' }}>
+      {successId && (
+        <div style={{
+          position: 'fixed',
+          top: '20px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          background: '#16a34a',
+          color: 'white',
+          padding: '1rem 2rem',
+          borderRadius: '9999px',
+          fontWeight: 'bold',
+          zIndex: 50,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+        }}>
+          🎉 Upload successful! Great job!
+        </div>
+      )}
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', background: 'white', padding: '1rem', borderRadius: '0.5rem' }}>
         <h1 style={{ fontSize: '1.875rem', fontWeight: 'bold' }}>Hilton’s Progress Portal</h1>
         <button
@@ -119,6 +150,7 @@ export default function Home() {
             <div key={s.subject} style={{ background: '#eff6ff', border: '2px solid #93c5fd', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center' }}>
               <div style={{ fontSize: '1rem', fontWeight: '500' }}>{s.subject}</div>
               <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#1d4ed8', marginTop: '0.5rem' }}>{s.grade}</div>
+              <div style={{ fontSize: '1.5rem', color: '#FFD700', marginTop: '0.5rem' }}>{getStars(s.grade)}</div>
             </div>
           ))}
         </div>
