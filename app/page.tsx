@@ -14,6 +14,7 @@ type Assignment = {
   due_date: string | null
   completed_date: string | null
   photo_url?: string | null
+  photo_urls?: string | null
 }
 
 type Purchase = {
@@ -41,6 +42,7 @@ export default function Home() {
   })
   const [emeraldAnim, setEmeraldAnim] = useState(false)
   const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
   const router = useRouter()
 
   useEffect(() => {
@@ -60,36 +62,43 @@ export default function Home() {
     const { data, error } = await supabase
       .from('assignments')
       .select('*')
-      .order('created_at', { ascending: false })
+      .order('due_date', { ascending: true })
 
     if (!error && data) setAssignments(data)
     setLoading(false)
   }
 
-  const handleUpload = async (assignmentId: string, file: File) => {
+  const handleUpload = async (assignmentId: string, files: FileList) => {
     setUploading(assignmentId)
     setSuccessId(null)
-    const fileExt = file.name.split('.').pop()
-    const fileName = `${assignmentId}-${Date.now()}.${fileExt}`
-    const filePath = `${fileName}`
 
-    const { error: uploadError } = await supabase.storage
-      .from('work-uploads')
-      .upload(filePath, file)
+    const urls: string[] = []
+    for (const file of Array.from(files)) {
+      const fileExt = file.name.split('.').pop()
+      const fileName = `${assignmentId}-${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`
+      const { error: uploadError } = await supabase.storage
+        .from('work-uploads')
+        .upload(fileName, file)
 
-    if (uploadError) {
-      alert('Upload failed: ' + uploadError.message)
-      setUploading(null)
-      return
+      if (uploadError) {
+        alert('Upload failed: ' + uploadError.message)
+        setUploading(null)
+        return
+      }
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('work-uploads')
+        .getPublicUrl(fileName)
+      urls.push(publicUrl)
     }
 
-    const { data: { publicUrl } } = supabase.storage
-      .from('work-uploads')
-      .getPublicUrl(filePath)
+    const existing = assignments.find(a => a.id === assignmentId)
+    const currentUrls = existing?.photo_urls ? existing.photo_urls.split('|') : []
+    const allUrls = [...currentUrls, ...urls].join('|')
 
     await supabase
       .from('assignments')
-      .update({ photo_url: publicUrl })
+      .update({ photo_urls: allUrls, photo_url: urls[0] })
       .eq('id', assignmentId)
 
     setUploading(null)
@@ -155,9 +164,10 @@ export default function Home() {
 
   const getTodaysUploads = () => {
     const today = new Date().toDateString()
-    return assignments.filter(a => 
-      a.photo_url && a.completed_date && new Date(a.completed_date).toDateString() === today
-    ).length
+    return assignments.filter(a => {
+      const urls = a.photo_urls || a.photo_url
+      return urls && a.completed_date && new Date(a.completed_date).toDateString() === today
+    }).length
   }
 
   const getThisWeekCompleted = () => {
@@ -169,6 +179,10 @@ export default function Home() {
       a.completed_date &&
       new Date(a.completed_date) >= oneWeekAgo
     )
+  }
+
+  const toggleDay = (day: string) => {
+    setOpenDays(prev => ({ ...prev, [day]: !prev[day] }))
   }
 
   if (loading) return <div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>
@@ -184,6 +198,20 @@ export default function Home() {
 
   const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
 
+  // Group pending by day of week
+  const daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  const groupedPending: Record<string, Assignment[]> = {}
+  pending.forEach(a => {
+    if (!a.due_date) {
+      if (!groupedPending['No Date']) groupedPending['No Date'] = []
+      groupedPending['No Date'].push(a)
+      return
+    }
+    const dayName = new Date(a.due_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+    if (!groupedPending[dayName]) groupedPending[dayName] = []
+    groupedPending[dayName].push(a)
+  })
+
   const shopItems = [
     { name: 'Snack food under $3', cost: 5, icon: '🍪' },
     { name: 'Dunkin Donut (1)', cost: 5, icon: '🍩' },
@@ -191,6 +219,12 @@ export default function Home() {
     { name: 'Panda Express Lunch', cost: 18, icon: '🥡' },
     { name: 'Convert to Cash ($1)', cost: 2, icon: '💵' },
   ]
+
+  const getPhotoList = (a: Assignment) => {
+    if (a.photo_urls) return a.photo_urls.split('|').filter(Boolean)
+    if (a.photo_url) return [a.photo_url]
+    return []
+  }
 
   return (
     <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh', position: 'relative' }}>
@@ -245,7 +279,6 @@ export default function Home() {
               {tasks.loggedIn ? '✓ Done' : 'Claim +1 💎'}
             </button>
           </div>
-
           <div style={{ background: tasks.madeBed ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
               <span style={{ fontSize: '1.5rem' }}>🛏️</span> Made bed
@@ -255,7 +288,6 @@ export default function Home() {
               {tasks.madeBed ? '✓ Done' : 'Claim +1 💎'}
             </button>
           </div>
-
           <div style={{ background: tasks.breakfast ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
               <span style={{ fontSize: '1.5rem' }}>🍳</span> Well-rounded breakfast
@@ -265,7 +297,6 @@ export default function Home() {
               {tasks.breakfast ? '✓ Done' : 'Claim +1 💎'}
             </button>
           </div>
-
           <div style={{ background: tasks.threeUploads ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
               <span style={{ fontSize: '1.5rem' }}>📤</span> 3 assignments uploaded before 12:00 PM ({todaysUploads}/3)
@@ -275,7 +306,6 @@ export default function Home() {
               {tasks.threeUploads ? '✓ Done' : 'Claim +1 💎'}
             </button>
           </div>
-
           <div style={{ background: tasks.exercise ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
               <span style={{ fontSize: '1.5rem' }}>🏃</span> 15 min exercise (non-health days)
@@ -359,32 +389,68 @@ export default function Home() {
         {pending.length === 0 ? (
           <p style={{ color: '#6b7280' }}>Nothing pending right now.</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {pending.map(a => (
-              <div key={a.id} style={{ background: '#ffedd5', border: '2px solid #fdba74', borderRadius: '0.75rem', padding: '1.5rem' }}>
-                <div style={{ fontWeight: '600', fontSize: '1.25rem' }}>{a.title}</div>
-                {a.subject && <div style={{ fontSize: '1rem', color: '#374151', marginTop: '0.25rem' }}>{a.subject}</div>}
-                {a.due_date && <div style={{ fontSize: '1rem', color: '#4b5563', marginTop: '0.25rem' }}>Due: {a.due_date}</div>}
-                {a.photo_url && <img src={a.photo_url} alt="Submitted work" style={{ maxWidth: '200px', marginTop: '0.75rem', borderRadius: '0.5rem' }} />}
-                <div style={{ marginTop: '1rem' }}>
-                  {a.subject === 'Personal Finance' ? (
-                    <button 
-                      onClick={() => handleTurnIn(a.id)}
-                      style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', cursor: 'pointer' }}
-                    >
-                      Turn In
-                    </button>
-                  ) : (
-                    <>
-                      <input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleUpload(a.id, file) }} style={{ display: 'none' }} id={`upload-${a.id}`} />
-                      <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
-                        {uploading === a.id ? 'Uploading...' : 'Upload Work'}
-                      </label>
-                    </>
-                  )}
-                </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {daysOrder.filter(day => groupedPending[day]).map(day => (
+              <div key={day} style={{ background: 'white', border: '2px solid #fdba74', borderRadius: '0.75rem', overflow: 'hidden' }}>
+                <button
+                  onClick={() => toggleDay(day)}
+                  style={{ width: '100%', textAlign: 'left', padding: '1rem 1.25rem', background: '#ffedd5', border: 'none', fontWeight: '600', fontSize: '1.1rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }}
+                >
+                  {day} <span>{openDays[day] ? '▲' : '▼'}</span>
+                </button>
+                {openDays[day] && (
+                  <div style={{ padding: '0.5rem 1rem 1rem' }}>
+                    {groupedPending[day].map(a => (
+                      <div key={a.id} style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '0.5rem', padding: '1rem', marginTop: '0.75rem' }}>
+                        <div style={{ fontWeight: '600' }}>{a.title}</div>
+                        {a.subject && <div style={{ fontSize: '0.9rem', color: '#374151' }}>{a.subject}</div>}
+                        {a.due_date && <div style={{ fontSize: '0.9rem', color: '#4b5563' }}>Due: {a.due_date}</div>}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                          {getPhotoList(a).map((url, i) => (
+                            <img key={i} src={url} alt={`Photo ${i+1}`} style={{ maxWidth: '120px', borderRadius: '0.4rem' }} />
+                          ))}
+                        </div>
+                        <div style={{ marginTop: '0.75rem' }}>
+                          {a.subject === 'Personal Finance' ? (
+                            <button 
+                              onClick={() => handleTurnIn(a.id)}
+                              style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', cursor: 'pointer' }}
+                            >
+                              Turn In
+                            </button>
+                          ) : (
+                            <>
+                              <input 
+                                type="file" 
+                                accept="image/*" 
+                                multiple
+                                capture="environment" 
+                                onChange={(e) => { if (e.target.files) handleUpload(a.id, e.target.files) }} 
+                                style={{ display: 'none' }} 
+                                id={`upload-${a.id}`} 
+                              />
+                              <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
+                                {uploading === a.id ? 'Uploading...' : 'Upload Work'}
+                              </label>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
+            {groupedPending['No Date'] && (
+              <div style={{ background: 'white', border: '2px solid #fdba74', borderRadius: '0.75rem', padding: '1rem' }}>
+                <strong>No Due Date</strong>
+                {groupedPending['No Date'].map(a => (
+                  <div key={a.id} style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#fff7ed', borderRadius: '0.5rem' }}>
+                    {a.title} {a.subject && `(${a.subject})`}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -407,7 +473,11 @@ export default function Home() {
                     <strong>Feedback:</strong> {a.feedback}
                   </div>
                 )}
-                {a.photo_url && <img src={a.photo_url} alt="Submitted work" style={{ maxWidth: '200px', marginTop: '0.75rem', borderRadius: '0.5rem' }} />}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+                  {getPhotoList(a).map((url, i) => (
+                    <img key={i} src={url} alt={`Photo ${i+1}`} style={{ maxWidth: '120px', borderRadius: '0.4rem' }} />
+                  ))}
+                </div>
               </div>
             ))}
           </div>
