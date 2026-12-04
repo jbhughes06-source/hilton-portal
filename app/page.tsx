@@ -198,7 +198,6 @@ export default function Home() {
 
   const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
 
-  // Group pending by day of week
   const daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
   const groupedPending: Record<string, Assignment[]> = {}
   pending.forEach(a => {
@@ -405,6 +404,12 @@ export default function Home() {
                         <div style={{ fontWeight: '600' }}>{a.title}</div>
                         {a.subject && <div style={{ fontSize: '0.9rem', color: '#374151' }}>{a.subject}</div>}
                         {a.due_date && <div style={{ fontSize: '0.9rem', color: '#4b5563' }}>Due: {a.due_date}</div>}
+                        {a.grade && <div style={{ fontSize: '0.9rem', fontWeight: '600', marginTop: '0.25rem' }}>Grade: {a.grade}</div>}
+                        {a.feedback && (
+                          <div style={{ marginTop: '0.5rem', fontSize: '0.9rem', background: 'white', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fed7aa' }}>
+                            <strong>Feedback:</strong> {a.feedback}
+                          </div>
+                        )}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
                           {getPhotoList(a).map((url, i) => (
                             <img key={i} src={url} alt={`Photo ${i+1}`} style={{ maxWidth: '120px', borderRadius: '0.4rem' }} />
@@ -445,8 +450,15 @@ export default function Home() {
               <div style={{ background: 'white', border: '2px solid #fdba74', borderRadius: '0.75rem', padding: '1rem' }}>
                 <strong>No Due Date</strong>
                 {groupedPending['No Date'].map(a => (
-                  <div key={a.id} style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#fff7ed', borderRadius: '0.5rem' }}>
-                    {a.title} {a.subject && `(${a.subject})`}
+                  <div key={a.id} style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#fff7ed', borderRadius: '0.5rem', border: '1px solid #fed7aa' }}>
+                    <div style={{ fontWeight: '600' }}>{a.title}</div>
+                    {a.subject && <div style={{ fontSize: '0.9rem', color: '#374151' }}>{a.subject}</div>}
+                    {a.grade && <div style={{ fontSize: '0.9rem', fontWeight: '600', marginTop: '0.25rem' }}>Grade: {a.grade}</div>}
+                    {a.feedback && (
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.9rem', background: 'white', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fed7aa' }}>
+                        <strong>Feedback:</strong> {a.feedback}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
