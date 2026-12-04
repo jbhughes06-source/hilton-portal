@@ -82,21 +82,7 @@ export default function Home() {
       setUploading(null)
       return
     }
-	const handleTurnIn = async (assignmentId: string) => {
-  const { error } = await supabase
-    .from('assignments')
-    .update({ 
-      status: 'completed', 
-      completed_date: new Date().toISOString().split('T')[0] 
-    })
-    .eq('id', assignmentId)
 
-  if (error) {
-    alert('Failed to mark as turned in: ' + error.message)
-    return
-  }
-  fetchAssignments()
-}
     const { data: { publicUrl } } = supabase.storage
       .from('work-uploads')
       .getPublicUrl(filePath)
@@ -109,6 +95,22 @@ export default function Home() {
     setUploading(null)
     setSuccessId(assignmentId)
     setTimeout(() => setSuccessId(null), 4000)
+    fetchAssignments()
+  }
+
+  const handleTurnIn = async (assignmentId: string) => {
+    const { error } = await supabase
+      .from('assignments')
+      .update({ 
+        status: 'completed', 
+        completed_date: new Date().toISOString().split('T')[0] 
+      })
+      .eq('id', assignmentId)
+
+    if (error) {
+      alert('Failed to mark as turned in: ' + error.message)
+      return
+    }
     fetchAssignments()
   }
 
@@ -286,7 +288,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Level 1 Shop - compact single row */}
       <section style={{ marginBottom: '2.5rem' }}>
         <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#7c3aed' }}>Level 1 Shop</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.75rem' }}>
@@ -317,7 +318,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Pending Fulfillment */}
       {purchases.filter(p => !p.fulfilled).length > 0 && (
         <section style={{ marginBottom: '2.5rem' }}>
           <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#b45309' }}>Pending Fulfillment</h2>
@@ -368,13 +368,13 @@ export default function Home() {
                 {a.photo_url && <img src={a.photo_url} alt="Submitted work" style={{ maxWidth: '200px', marginTop: '0.75rem', borderRadius: '0.5rem' }} />}
                 <div style={{ marginTop: '1rem' }}>
                   {a.subject === 'Personal Finance' ? (
-  <button 
-    onClick={() => handleTurnIn(a.id)}
-    style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', cursor: 'pointer' }}
-  >
-    Turn In
-  </button>
-) : (
+                    <button 
+                      onClick={() => handleTurnIn(a.id)}
+                      style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', cursor: 'pointer' }}
+                    >
+                      Turn In
+                    </button>
+                  ) : (
                     <>
                       <input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleUpload(a.id, file) }} style={{ display: 'none' }} id={`upload-${a.id}`} />
                       <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
