@@ -16,6 +16,15 @@ type Assignment = {
   photo_url?: string | null
 }
 
+type Purchase = {
+  id: string
+  name: string
+  cost: number
+  icon: string
+  purchasedAt: string
+  fulfilled: boolean
+}
+
 export default function Home() {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [loading, setLoading] = useState(true)
@@ -31,6 +40,7 @@ export default function Home() {
     exercise: false,
   })
   const [emeraldAnim, setEmeraldAnim] = useState(false)
+  const [purchases, setPurchases] = useState<Purchase[]>([])
   const router = useRouter()
 
   useEffect(() => {
@@ -105,6 +115,28 @@ export default function Home() {
     setTimeout(() => setEmeraldAnim(false), 1500)
   }
 
+  const purchaseItem = (name: string, cost: number, icon: string) => {
+    if (emeralds < cost) {
+      alert('Not enough emeralds')
+      return
+    }
+    setEmeralds(prev => prev - cost)
+    const newPurchase: Purchase = {
+      id: Date.now().toString(),
+      name,
+      cost,
+      icon,
+      purchasedAt: new Date().toLocaleString(),
+      fulfilled: false,
+    }
+    setPurchases(prev => [newPurchase, ...prev])
+    alert(`Purchased: ${name} for ${cost} emeralds`)
+  }
+
+  const markFulfilled = (id: string) => {
+    setPurchases(prev => prev.map(p => p.id === id ? { ...p, fulfilled: true } : p))
+  }
+
   const getTodaysUploads = () => {
     const today = new Date().toDateString()
     return assignments.filter(a => 
@@ -135,6 +167,14 @@ export default function Home() {
     .map(a => ({ subject: a.subject!, grade: a.grade || '—' }))
 
   const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
+
+  const shopItems = [
+    { name: 'Snack food under $3', cost: 5, icon: '🍪' },
+    { name: 'Dunkin Donut (1)', cost: 5, icon: '🍩' },
+    { name: 'McDonald’s Lunch', cost: 12, icon: '🍔' },
+    { name: 'Panda Express Lunch', cost: 18, icon: '🥡' },
+    { name: 'Convert to Cash ($1)', cost: 2, icon: '💵' },
+  ]
 
   return (
     <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh', position: 'relative' }}>
@@ -232,6 +272,61 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Level 1 Shop - compact single row */}
+      <section style={{ marginBottom: '2.5rem' }}>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#7c3aed' }}>Level 1 Shop</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.75rem' }}>
+          {shopItems.map(item => (
+            <div key={item.name} style={{ background: 'white', border: '2px solid #c4b5fd', borderRadius: '0.75rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+              <div style={{ fontSize: '1.75rem' }}>{item.icon}</div>
+              <div style={{ fontSize: '0.8rem', fontWeight: '500', margin: '0.25rem 0', lineHeight: '1.2' }}>{item.name}</div>
+              <div style={{ color: '#7c3aed', fontWeight: '600', fontSize: '0.9rem' }}>{item.cost} 💎</div>
+              <button
+                onClick={() => purchaseItem(item.name, item.cost, item.icon)}
+                disabled={emeralds < item.cost}
+                style={{
+                  marginTop: '0.5rem',
+                  background: emeralds >= item.cost ? '#7c3aed' : '#9ca3af',
+                  color: 'white',
+                  padding: '0.35rem 0.6rem',
+                  borderRadius: '0.4rem',
+                  border: 'none',
+                  fontSize: '0.75rem',
+                  fontWeight: '500',
+                  width: '100%'
+                }}
+              >
+                Purchase
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Pending Fulfillment */}
+      {purchases.filter(p => !p.fulfilled).length > 0 && (
+        <section style={{ marginBottom: '2.5rem' }}>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#b45309' }}>Pending Fulfillment</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {purchases.filter(p => !p.fulfilled).map(p => (
+              <div key={p.id} style={{ background: '#fef3c7', border: '2px solid #fbbf24', borderRadius: '0.75rem', padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <span style={{ fontSize: '1.25rem', marginRight: '0.5rem' }}>{p.icon}</span>
+                  <strong>{p.name}</strong> — {p.cost} 💎
+                  <div style={{ fontSize: '0.875rem', color: '#92400e' }}>{p.purchasedAt}</div>
+                </div>
+                <button
+                  onClick={() => markFulfilled(p.id)}
+                  style={{ background: '#b45309', color: 'white', padding: '0.4rem 1rem', borderRadius: '0.5rem', border: 'none' }}
+                >
+                  Mark Fulfilled
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section style={{ marginBottom: '2.5rem' }}>
         <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem' }}>Overall Class Grades</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '1rem' }}>
@@ -239,7 +334,7 @@ export default function Home() {
             <div key={s.subject} style={{ background: '#eff6ff', border: '2px solid #93c5fd', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center' }}>
               <div style={{ fontSize: '1rem', fontWeight: '500' }}>{s.subject}</div>
               <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#1d4ed8', marginTop: '0.5rem' }}>{s.grade}</div>
-              <div style={{ fontSize: '1.5rem', color: '#FFD700', marginTop: '0.5rem' }}>{getStars(s.grade)}</div>
+              <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#FFD700', marginTop: '0.5rem', textShadow: '0 0 2px #b8860b' }}>{getStars(s.grade)}</div>
             </div>
           ))}
         </div>
@@ -258,10 +353,18 @@ export default function Home() {
                 {a.due_date && <div style={{ fontSize: '1rem', color: '#4b5563', marginTop: '0.25rem' }}>Due: {a.due_date}</div>}
                 {a.photo_url && <img src={a.photo_url} alt="Submitted work" style={{ maxWidth: '200px', marginTop: '0.75rem', borderRadius: '0.5rem' }} />}
                 <div style={{ marginTop: '1rem' }}>
-                  <input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleUpload(a.id, file) }} style={{ display: 'none' }} id={`upload-${a.id}`} />
-                  <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
-                    {uploading === a.id ? 'Uploading...' : 'Upload Work'}
-                  </label>
+                  {a.subject === 'Personal Finance' ? (
+                    <button style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none' }}>
+                      Turned In
+                    </button>
+                  ) : (
+                    <>
+                      <input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleUpload(a.id, file) }} style={{ display: 'none' }} id={`upload-${a.id}`} />
+                      <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
+                        {uploading === a.id ? 'Uploading...' : 'Upload Work'}
+                      </label>
+                    </>
+                  )}
                 </div>
               </div>
             ))}
