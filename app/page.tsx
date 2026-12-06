@@ -171,15 +171,19 @@ export default function Home() {
   }
 
   const getThisWeekCompleted = () => {
-    const oneWeekAgo = new Date()
-    oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
-    return assignments.filter(a =>
-      a.status === 'completed' &&
-      a.title !== 'Overall class grade' &&
-      a.completed_date &&
-      new Date(a.completed_date) >= oneWeekAgo
-    )
-  }
+  const now = new Date()
+  const sunday = new Date(now)
+  const day = now.getDay() // 0 = Sunday
+  sunday.setDate(now.getDate() - day)
+  sunday.setHours(0, 0, 0, 0)
+
+  const sundayDateStr = sunday.toISOString().slice(0, 10)
+
+  return assignments.filter(a => {
+    if (a.status !== 'completed' || a.title === 'Overall class grade' || !a.completed_date) return false
+    return a.completed_date >= sundayDateStr
+  })
+}
 
   const toggleDay = (day: string) => {
     setOpenDays(prev => ({ ...prev, [day]: !prev[day] }))
