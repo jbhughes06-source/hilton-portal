@@ -199,8 +199,31 @@ export default function Home() {
   const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
 
   const daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-  const groupedPending: Record<string, Assignment[]> = {}
-  pending.forEach(a => {
+const groupedPending: Record<string, Assignment[]> = {}
+
+// First, normal grouping by due date
+pending.forEach(a => {
+  if (!a.due_date) {
+    if (!groupedPending['No Date']) groupedPending['No Date'] = []
+    groupedPending['No Date'].push(a)
+    return
+  }
+  const dayName = new Date(a.due_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+  if (!groupedPending[dayName]) groupedPending[dayName] = []
+  groupedPending[dayName].push(a)
+})
+
+// Special case: Weekly Exercise Log appears under every weekday Mon–Sat
+const exerciseLog = pending.find(a => a.title === 'Weekly Exercise Log')
+if (exerciseLog) {
+  ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach(day => {
+    if (!groupedPending[day]) groupedPending[day] = []
+    // Only add it if it isn’t already in that day’s list
+    if (!groupedPending[day].some(a => a.id === exerciseLog.id)) {
+      groupedPending[day].push(exerciseLog)
+    }
+  })
+}
     if (!a.due_date) {
       if (!groupedPending['No Date']) groupedPending['No Date'] = []
       groupedPending['No Date'].push(a)
