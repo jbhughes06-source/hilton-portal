@@ -298,6 +298,16 @@ injectWeekly(exercise, nextWeekDays)
 injectWeekly(duolingo, thisWeekDays)
 injectWeekly(duolingo, nextWeekDays)
 
+// Hide weekly cards on days that have been skipped
+Object.keys(grouped).forEach(dateKey => {
+  grouped[dateKey] = sortAssignments(
+    grouped[dateKey].filter(a => {
+      if (!a.skipped_dates?.length) return true
+      return !a.skipped_dates.includes(dateKey)
+    })
+  )
+})
+
   const thisWeekCompleted = assignments
     .filter(a => a.status === 'completed' && a.title !== 'Overall class grade' && a.completed_date && a.completed_date >= getNYDateString(thisSunday))
     .sort((a, b) => (b.submitted_at || b.completed_date || '').localeCompare(a.submitted_at || a.completed_date || ''))
@@ -457,7 +467,7 @@ injectWeekly(duolingo, nextWeekDays)
                       {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
                     </button>
                     {a.title.toLowerCase().includes('duolingo') && (
-                      <button onClick={() => handleSkipToday(a.id, selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                      <button onClick={() => handleSkipToday(a.id, activeDays.find(d => d.key === selectedDay)?.weekday || selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
                         Skip {selectedDay}
                       </button>
                     )}
