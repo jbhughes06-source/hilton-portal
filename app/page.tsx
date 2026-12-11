@@ -445,8 +445,17 @@ Object.keys(grouped).forEach(dateKey => {
               <div style={{ fontWeight: 600 }}>{a.title}</div>
               {a.subject && <div style={{ fontSize: '0.9rem' }}>{a.subject}</div>}
               {a.due_date && <div style={{ fontSize: '0.9rem' }}>Due: {a.due_date}</div>}
-              {a.grade && <div style={{ fontWeight: 600 }}>Grade: {a.grade}</div>}
-              {a.feedback && <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}><strong>Feedback:</strong> {a.feedback}</div>}
+              {a.grade && <div style={{ fontWeight: 600, color: '#ea580c' }}>Grade: {a.grade}</div>}
+              {a.feedback && (
+  <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}>
+    <strong>
+      {(a.grade || a.status === 'completed' || a.title.toLowerCase().includes('feedback'))
+        ? 'Feedback:'
+        : 'Instructions:'}
+    </strong>{' '}
+    {a.feedback}
+  </div>
+)}
               {a.attachments?.length ? (
                 <div style={{ marginTop: 8 }}>
                   <strong>Worksheets</strong>
