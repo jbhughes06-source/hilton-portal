@@ -14,7 +14,10 @@ type Assignment = {
   due_date: string | null
   completed_date: string | null
   photo_url?: string | null
-  photo_urls?: string | null
+  photo_paths?: string[] | null
+  submitted_at?: string | null
+  attachments?: { name: string; path: string }[] | null
+  skipped_dates?: string[] | null
 }
 
 type Purchase = {
@@ -26,13 +29,62 @@ type Purchase = {
   fulfilled: boolean
 }
 
+const NY_TZ = 'America/New_York'
+
+function getNYDateString(date = new Date()) {
+  return date.toLocaleDateString('en-CA', { timeZone: NY_TZ })
+}
+
+function parseLocalDate(dateStr: string) {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(y, m - 1, d) // local calendar date, no UTC shift
+}
+
+function formatNYDateTime(iso: string) {
+  return new Date(iso).toLocaleString('en-US', {
+    timeZone: NY_TZ,
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+}
+
+function formatNYDate(dateStr: string) {
+  return new Date(dateStr + 'T12:00:00').toLocaleDateString('en-US', {
+    timeZone: NY_TZ,
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
+function extractLessonNumber(title: string): number {
+  const match = title.match(/(\d+)/)
+  return match ? parseInt(match[1], 10) : 0
+}
+
+function sortAssignments(list: Assignment[]) {
+  return [...list].sort((a, b) => {
+    const subA = a.subject || ''
+    const subB = b.subject || ''
+    if (subA !== subB) return subA.localeCompare(subB)
+    return extractLessonNumber(a.title) - extractLessonNumber(b.title)
+  })
+}
+
 export default function Home() {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<any>(null)
   const [uploading, setUploading] = useState<string | null>(null)
+  const [uploadProgress, setUploadProgress] = useState('')
   const [successId, setSuccessId] = useState<string | null>(null)
-  const [emeralds, setEmeralds] = useState(0)
+  const [emeralds, setEmeralds] = useState(() => {
+  if (typeof window === 'undefined') return 0
+  const saved = localStorage.getItem('hilton-emeralds')
+  return saved ? parseInt(saved, 10) || 0 : 0
+})
   const [tasks, setTasks] = useState({
     loggedIn: false,
     madeBed: false,
@@ -41,474 +93,417 @@ export default function Home() {
     exercise: false,
   })
   const [emeraldAnim, setEmeraldAnim] = useState(false)
-  const [purchases, setPurchases] = useState<Purchase[]>([])
-  const [openDays, setOpenDays] = useState<Record<string, boolean>>({})
+  const [purchases, setPurchases] = useState<Purchase[]>(() => {
+  if (typeof window === 'undefined') return []
+  const saved = localStorage.getItem('hilton-purchases')
+  return saved ? JSON.parse(saved) : []
+})
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
+  const [weekView, setWeekView] = useState<'this' | 'next'>('this')
+  const [selectedDay, setSelectedDay] = useState('Monday')
   const router = useRouter()
 
   useEffect(() => {
-    const getUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      setUser(user)
-      if (!user) {
-        router.push('/login')
-        return
-      }
-      fetchAssignments()
-    }
-    getUser()
-  }, [router])
+  const getUser = async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    setUser(user)
+    if (!user) { router.push('/login'); return }
+    fetchAssignments()
+  }
+  getUser()
+}, [router])
+
+  useEffect(() => {
+    localStorage.setItem('hilton-emeralds', emeralds.toString())
+  }, [emeralds])
+useEffect(() => {
+  localStorage.setItem('hilton-purchases', JSON.stringify(purchases))
+}, [purchases])
 
   const fetchAssignments = async () => {
-    const { data, error } = await supabase
-      .from('assignments')
-      .select('*')
-      .order('due_date', { ascending: true })
-
-    if (!error && data) setAssignments(data)
+    const { data, error } = await supabase.from('assignments').select('*').order('due_date', { ascending: true })
+    if (!error && data) {
+      setAssignments(data)
+      generateSignedUrls(data)
+    }
     setLoading(false)
+  }
+
+  const generateSignedUrls = async (data: Assignment[]) => {
+    const urls: Record<string, string> = {}
+    for (const a of data) {
+      if (a.attachments?.length) {
+        for (const att of a.attachments) {
+          const { data: signed } = await supabase.storage.from('assignment-files').createSignedUrl(att.path, 3600)
+          if (signed?.signedUrl) urls[att.path] = signed.signedUrl
+        }
+      }
+    }
+    setSignedUrls(urls)
   }
 
   const handleUpload = async (assignmentId: string, files: FileList) => {
     setUploading(assignmentId)
-    setSuccessId(null)
-
-    const urls: string[] = []
-    for (const file of Array.from(files)) {
-      const fileExt = file.name.split('.').pop()
-      const fileName = `${assignmentId}-${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`
-      const { error: uploadError } = await supabase.storage
-        .from('work-uploads')
-        .upload(fileName, file)
-
-      if (uploadError) {
-        alert('Upload failed: ' + uploadError.message)
-        setUploading(null)
-        return
+    const fileArray = Array.from(files)
+    const uploadedNames: string[] = []
+    let firstPublicUrl = ''
+    try {
+      for (let i = 0; i < fileArray.length; i++) {
+        setUploadProgress(`Uploading ${i + 1} of ${fileArray.length}...`)
+        const file = fileArray[i]
+        const fileExt = file.name.split('.').pop()
+        const fileName = `${assignmentId}-${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`
+        const { error } = await supabase.storage.from('work-uploads').upload(fileName, file)
+        if (error) throw error
+        uploadedNames.push(fileName)
+        if (i === 0) {
+          const { data } = supabase.storage.from('work-uploads').getPublicUrl(fileName)
+          firstPublicUrl = data.publicUrl
+        }
       }
-
-      const { data: { publicUrl } } = supabase.storage
-        .from('work-uploads')
-        .getPublicUrl(fileName)
-      urls.push(publicUrl)
+      const { error } = await supabase.rpc('record_submission', {
+        assignment_id: assignmentId,
+        file_names: uploadedNames,
+        first_public_url: firstPublicUrl,
+      })
+      if (error) throw error
+      setSuccessId(assignmentId)
+      setTimeout(() => setSuccessId(null), 4000)
+    } catch (err: any) {
+      alert('Upload failed: ' + (err.message || err))
+    } finally {
+      setUploading(null)
+      setUploadProgress('')
+      fetchAssignments()
     }
-
-    const existing = assignments.find(a => a.id === assignmentId)
-    const currentUrls = existing?.photo_urls ? existing.photo_urls.split('|') : []
-    const allUrls = [...currentUrls, ...urls].join('|')
-
-    await supabase
-      .from('assignments')
-      .update({ photo_urls: allUrls, photo_url: urls[0] })
-      .eq('id', assignmentId)
-
-    setUploading(null)
-    setSuccessId(assignmentId)
-    setTimeout(() => setSuccessId(null), 4000)
-    fetchAssignments()
   }
 
   const handleTurnIn = async (assignmentId: string) => {
-    const { error } = await supabase
-      .from('assignments')
-      .update({ 
-        status: 'completed', 
-        completed_date: new Date().toISOString().split('T')[0] 
-      })
-      .eq('id', assignmentId)
-
-    if (error) {
-      alert('Failed to mark as turned in: ' + error.message)
-      return
-    }
-    fetchAssignments()
+    const { error } = await supabase.rpc('turn_in', { assignment_id: assignmentId })
+    if (error) alert('Failed: ' + error.message)
+    else fetchAssignments()
   }
 
-  const getStars = (gradeStr: string) => {
-    const grade = parseFloat(gradeStr)
-    if (isNaN(grade)) return ''
-    if (grade >= 95) return '★★★'
-    if (grade >= 90) return '★★'
-    if (grade >= 80) return '★'
+  const handleSkipToday = async (assignmentId: string, dayName: string) => {
+    const { error } = await supabase.rpc('skip_day', { assignment_id: assignmentId, day_name: dayName })
+    if (error) alert('Failed: ' + error.message)
+    else fetchAssignments()
+  }
+
+  const getStars = (g: string) => {
+    const n = parseFloat(g)
+    if (isNaN(n)) return ''
+    if (n >= 95) return '★★★'
+    if (n >= 90) return '★★'
+    if (n >= 80) return '★'
     return ''
   }
 
-  const earnEmerald = (taskKey: keyof typeof tasks) => {
-    if (tasks[taskKey]) return
-    setTasks(prev => ({ ...prev, [taskKey]: true }))
-    setEmeralds(prev => prev + 1)
+  const earnEmerald = (key: keyof typeof tasks) => {
+    if (tasks[key]) return
+    setTasks(p => ({ ...p, [key]: true }))
+    setEmeralds(e => e + 1)
     setEmeraldAnim(true)
     setTimeout(() => setEmeraldAnim(false), 1500)
   }
 
   const purchaseItem = (name: string, cost: number, icon: string) => {
-    if (emeralds < cost) {
-      alert('Not enough emeralds')
-      return
-    }
-    setEmeralds(prev => prev - cost)
-    const newPurchase: Purchase = {
-      id: Date.now().toString(),
-      name,
-      cost,
-      icon,
-      purchasedAt: new Date().toLocaleString(),
-      fulfilled: false,
-    }
-    setPurchases(prev => [newPurchase, ...prev])
-    alert(`Purchased: ${name} for ${cost} emeralds`)
-  }
-
-  const markFulfilled = (id: string) => {
-    setPurchases(prev => prev.map(p => p.id === id ? { ...p, fulfilled: true } : p))
-  }
-
-  const getTodaysUploads = () => {
-    const today = new Date().toDateString()
-    return assignments.filter(a => {
-      const urls = a.photo_urls || a.photo_url
-      return urls && a.completed_date && new Date(a.completed_date).toDateString() === today
-    }).length
-  }
-
-  const getThisWeekCompleted = () => {
-  const now = new Date()
-  const sunday = new Date(now)
-  const day = now.getDay() // 0 = Sunday
-  sunday.setDate(now.getDate() - day)
-  sunday.setHours(0, 0, 0, 0)
-
-  const sundayDateStr = sunday.toISOString().slice(0, 10)
-
-  return assignments.filter(a => {
-    if (a.status !== 'completed' || a.title === 'Overall class grade' || !a.completed_date) return false
-    return a.completed_date >= sundayDateStr
-  })
-}
-
-  const toggleDay = (day: string) => {
-    setOpenDays(prev => ({ ...prev, [day]: !prev[day] }))
+    if (emeralds < cost) return alert('Not enough emeralds')
+    setEmeralds(e => e - cost)
+    setPurchases(p => [{ id: Date.now().toString(), name, cost, icon, purchasedAt: new Date().toLocaleString(), fulfilled: false }, ...p])
+    alert(`Purchased: ${name}`)
   }
 
   if (loading) return <div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>
   if (!user) return null
 
-  const todaysUploads = getTodaysUploads()
-  const canClaimThreeUploads = todaysUploads >= 3 && !tasks.threeUploads
-  const thisWeekCompleted = getThisWeekCompleted()
-
-  const overallGrades = assignments
-    .filter(a => a.title === 'Overall class grade' && a.subject)
-    .map(a => ({ subject: a.subject!, grade: a.grade || '—' }))
-
   const pending = assignments.filter(a => a.status === 'pending' && a.title !== 'Overall class grade')
 
-  const daysOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-  const groupedPending: Record<string, Assignment[]> = {}
+  const now = new Date()
+const dayOfWeek = now.getDay() // 0 = Sunday
 
-  pending.forEach(a => {
-    if (!a.due_date) {
-      if (!groupedPending['No Date']) groupedPending['No Date'] = []
-      groupedPending['No Date'].push(a)
-      return
+// This week: Sunday through Saturday
+const thisSunday = new Date(now)
+thisSunday.setDate(now.getDate() - dayOfWeek)
+thisSunday.setHours(0, 0, 0, 0)
+
+const thisSaturday = new Date(thisSunday)
+thisSaturday.setDate(thisSunday.getDate() + 6)
+thisSaturday.setHours(23, 59, 59, 999)
+
+// Next week starts the following Sunday
+const nextSunday = new Date(thisSunday)
+nextSunday.setDate(thisSunday.getDate() + 7)
+
+  const makeDays = (start: Date) => {
+    const days = []
+    for (let i = 0; i <= 6; i++) { // 0 = Sunday through 6 = Saturday
+      const d = new Date(start)
+      d.setDate(start.getDate() + i)
+      const name = d.toLocaleDateString('en-US', { weekday: 'long', timeZone: NY_TZ })
+      const label = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: NY_TZ })
+      days.push({ 
+  key: getNYDateString(d),          // exact date
+  label, 
+  weekday: d.toLocaleDateString('en-US', { weekday: 'long', timeZone: NY_TZ }),
+  date: getNYDateString(d) 
+})
     }
-    const dayName = new Date(a.due_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
-    if (!groupedPending[dayName]) groupedPending[dayName] = []
-    groupedPending[dayName].push(a)
-  })
+    return days
+  }
+  const thisWeekDays = makeDays(thisSunday)
+  const nextWeekDays = makeDays(nextSunday)
+  const activeDays = weekView === 'this' ? thisWeekDays : nextWeekDays
 
-  const exerciseLog = pending.find(a => a.title === 'Weekly Exercise Log')
-  if (exerciseLog) {
-    ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach(day => {
-      if (!groupedPending[day]) groupedPending[day] = []
-      if (!groupedPending[day].some(item => item.id === exerciseLog.id)) {
-        groupedPending[day].push(exerciseLog)
+  const grouped: Record<string, Assignment[]> = {}
+
+pending.forEach(a => {
+  if (!a.due_date) {
+    if (!grouped['No Date']) grouped['No Date'] = []
+    grouped['No Date'].push(a)
+    return
+  }
+  const due = parseLocalDate(a.due_date)
+  const dateKey = getNYDateString(due) // "YYYY-MM-DD"
+  if (!grouped[dateKey]) grouped[dateKey] = []
+  grouped[dateKey].push(a)
+})
+
+  const exercise = pending.find(a => a.title === 'Weekly Exercise Log')
+const duolingo = pending.find(a => a.subject === 'Spanish 1' && a.title.toLowerCase().includes('duolingo'))
+
+const injectWeekly = (card: Assignment | undefined, days: typeof thisWeekDays) => {
+  if (!card?.due_date) return
+  const due = parseLocalDate(card.due_date)
+  const dueStr = getNYDateString(due)
+  // Only add the card to days that fall in the same Mon–Sat week as its due date
+  const weekStart = new Date(due)
+  weekStart.setDate(due.getDate() - ((due.getDay() + 6) % 7)) // Monday of that week
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekStart.getDate() + 5) // Saturday
+
+  days.forEach(d => {
+    const dayDate = parseLocalDate(d.date)
+    if (dayDate >= weekStart && dayDate <= weekEnd) {
+      if (!grouped[d.key]) grouped[d.key] = []
+      if (!grouped[d.key].some(x => x.id === card.id)) {
+        grouped[d.key].push(card)
       }
-    })
-  }
+    }
+  })
+}
 
-  const shopItems = [
-    { name: 'Snack food under $3', cost: 5, icon: '🍪' },
-    { name: 'Dunkin Donut (1)', cost: 5, icon: '🍩' },
-    { name: 'McDonald’s Lunch', cost: 12, icon: '🍔' },
-    { name: 'Panda Express Lunch', cost: 18, icon: '🥡' },
-    { name: 'Convert to Cash ($1)', cost: 2, icon: '💵' },
-  ]
+injectWeekly(exercise, thisWeekDays)
+injectWeekly(exercise, nextWeekDays)
+injectWeekly(duolingo, thisWeekDays)
+injectWeekly(duolingo, nextWeekDays)
 
-  const getPhotoList = (a: Assignment) => {
-    if (a.photo_urls) return a.photo_urls.split('|').filter(Boolean)
-    if (a.photo_url) return [a.photo_url]
-    return []
-  }
+  const thisWeekCompleted = assignments
+    .filter(a => a.status === 'completed' && a.title !== 'Overall class grade' && a.completed_date && a.completed_date >= getNYDateString(thisSunday))
+    .sort((a, b) => (b.submitted_at || b.completed_date || '').localeCompare(a.submitted_at || a.completed_date || ''))
+
+  const overall = assignments
+    .filter(a => a.title === 'Overall class grade' && a.subject)
+    .sort((a, b) => (a.subject || '').localeCompare(b.subject || ''))
 
   return (
-    <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh', position: 'relative' }}>
-      {successId && (
-        <div style={{
-          position: 'fixed', top: '20px', left: '50%', transform: 'translateX(-50%)',
-          background: '#16a34a', color: 'white', padding: '1rem 2rem', borderRadius: '9999px',
-          fontWeight: 'bold', zIndex: 50, boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-        }}>
-          🎉 Upload successful! Great job!
-        </div>
-      )}
+    <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '1.5rem', background: '#f3f4f6', minHeight: '100vh' }}>
+      {successId && <div style={{ position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)', background: '#16a34a', color: 'white', padding: '1rem 2rem', borderRadius: 999, fontWeight: 'bold', zIndex: 50 }}>🎉 Upload successful!</div>}
+      {emeraldAnim && <div style={{ position: 'fixed', top: 80, left: '50%', transform: 'translateX(-50%)', background: '#059669', color: 'white', padding: '0.75rem 1.5rem', borderRadius: 999, fontWeight: 'bold', zIndex: 50 }}>+1 💎 Emerald</div>}
 
-      {emeraldAnim && (
-        <div style={{
-          position: 'fixed', top: '80px', left: '50%', transform: 'translateX(-50%)',
-          background: '#059669', color: 'white', padding: '0.75rem 1.75rem', borderRadius: '9999px',
-          fontWeight: 'bold', zIndex: 50, fontSize: '1.25rem', boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-          display: 'flex', alignItems: 'center', gap: '0.5rem'
-        }}>
-          +1 <span style={{ fontSize: '1.5rem' }}>💎</span> Emerald
-        </div>
-      )}
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', background: 'white', padding: '1rem', borderRadius: '0.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', background: 'white', padding: '1rem', borderRadius: 8 }}>
         <h1 style={{ fontSize: '1.875rem', fontWeight: 'bold' }}>Hilton’s Progress Portal</h1>
-        <div style={{ fontWeight: 'bold', color: '#059669', fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '1.75rem' }}>💎</span> Emeralds: {emeralds}
-        </div>
-        <button
-          onClick={async () => {
-            await supabase.auth.signOut()
-            router.push('/login')
-          }}
-          style={{ fontSize: '0.875rem', color: '#4b5563', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}
-        >
-          Sign out
-        </button>
+        <div style={{ fontWeight: 'bold', color: '#059669', fontSize: '1.25rem' }}>💎 Emeralds: {emeralds}</div>
+        <button onClick={() => supabase.auth.signOut().then(() => router.push('/login'))} style={{ fontSize: '0.875rem', color: '#4b5563', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>Sign out</button>
       </div>
 
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#059669', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          💎 Daily Emeralds
-        </h2>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '1rem', color: '#059669' }}>💎 Daily Emeralds</h2>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-          <div style={{ background: tasks.loggedIn ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
-              <span style={{ fontSize: '1.5rem' }}>⏰</span> Logged in by 9:00 AM (Mon–Thu)
-            </div>
-            <button onClick={() => earnEmerald('loggedIn')} disabled={tasks.loggedIn}
-              style={{ marginTop: '0.75rem', background: tasks.loggedIn ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', fontWeight: '500' }}>
-              {tasks.loggedIn ? '✓ Done' : 'Claim +1 💎'}
-            </button>
+          <div style={{ background: tasks.loggedIn ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: 12, padding: '1.25rem' }}>
+            <div>⏰ Logged in by 9:00 AM (Mon–Thu)</div>
+            <button onClick={() => earnEmerald('loggedIn')} disabled={tasks.loggedIn} style={{ marginTop: 12, background: tasks.loggedIn ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>{tasks.loggedIn ? '✓ Done' : 'Claim +1 💎'}</button>
           </div>
-          <div style={{ background: tasks.madeBed ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
-              <span style={{ fontSize: '1.5rem' }}>🛏️</span> Made bed
-            </div>
-            <button onClick={() => earnEmerald('madeBed')} disabled={tasks.madeBed}
-              style={{ marginTop: '0.75rem', background: tasks.madeBed ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', fontWeight: '500' }}>
-              {tasks.madeBed ? '✓ Done' : 'Claim +1 💎'}
-            </button>
+          <div style={{ background: tasks.madeBed ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: 12, padding: '1.25rem' }}>
+            <div>🛏️ Made bed</div>
+            <button onClick={() => earnEmerald('madeBed')} disabled={tasks.madeBed} style={{ marginTop: 12, background: tasks.madeBed ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>{tasks.madeBed ? '✓ Done' : 'Claim +1 💎'}</button>
           </div>
-          <div style={{ background: tasks.breakfast ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
-              <span style={{ fontSize: '1.5rem' }}>🍳</span> Well-rounded breakfast
-            </div>
-            <button onClick={() => earnEmerald('breakfast')} disabled={tasks.breakfast}
-              style={{ marginTop: '0.75rem', background: tasks.breakfast ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', fontWeight: '500' }}>
-              {tasks.breakfast ? '✓ Done' : 'Claim +1 💎'}
-            </button>
+          <div style={{ background: tasks.breakfast ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: 12, padding: '1.25rem' }}>
+            <div>🍳 Well-rounded breakfast</div>
+            <button onClick={() => earnEmerald('breakfast')} disabled={tasks.breakfast} style={{ marginTop: 12, background: tasks.breakfast ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>{tasks.breakfast ? '✓ Done' : 'Claim +1 💎'}</button>
           </div>
-          <div style={{ background: tasks.threeUploads ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
-              <span style={{ fontSize: '1.5rem' }}>📤</span> 3 assignments uploaded before 12:00 PM ({todaysUploads}/3)
-            </div>
-            <button onClick={() => earnEmerald('threeUploads')} disabled={!canClaimThreeUploads}
-              style={{ marginTop: '0.75rem', background: tasks.threeUploads ? '#9ca3af' : (canClaimThreeUploads ? '#059669' : '#9ca3af'), color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', fontWeight: '500' }}>
-              {tasks.threeUploads ? '✓ Done' : 'Claim +1 💎'}
-            </button>
+          <div style={{ background: tasks.threeUploads ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: 12, padding: '1.25rem' }}>
+            <div>📤 3 assignments uploaded before 12:00 PM</div>
+            <button onClick={() => earnEmerald('threeUploads')} disabled={tasks.threeUploads} style={{ marginTop: 12, background: tasks.threeUploads ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>{tasks.threeUploads ? '✓ Done' : 'Claim +1 💎'}</button>
           </div>
-          <div style={{ background: tasks.exercise ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: '0.75rem', padding: '1.25rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '500' }}>
-              <span style={{ fontSize: '1.5rem' }}>🏃</span> 15 min exercise (non-health days)
-            </div>
-            <button onClick={() => earnEmerald('exercise')} disabled={tasks.exercise}
-              style={{ marginTop: '0.75rem', background: tasks.exercise ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', fontWeight: '500' }}>
-              {tasks.exercise ? '✓ Done' : 'Claim +1 💎'}
-            </button>
+          <div style={{ background: tasks.exercise ? '#d1fae5' : 'white', border: '2px solid #6ee7b7', borderRadius: 12, padding: '1.25rem' }}>
+            <div>🏃 15 min exercise (non-health days)</div>
+            <button onClick={() => earnEmerald('exercise')} disabled={tasks.exercise} style={{ marginTop: 12, background: tasks.exercise ? '#9ca3af' : '#059669', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>{tasks.exercise ? '✓ Done' : 'Claim +1 💎'}</button>
           </div>
         </div>
       </section>
 
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#7c3aed' }}>Level 1 Shop</h2>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '1rem', color: '#7c3aed' }}>Level 1 Shop</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.75rem' }}>
-          {shopItems.map(item => (
-            <div key={item.name} style={{ background: 'white', border: '2px solid #c4b5fd', borderRadius: '0.75rem', padding: '0.75rem', textAlign: 'center', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+          {[
+            { name: 'Snack food under $3', cost: 5, icon: '🍪' },
+            { name: 'Dunkin Donut (1)', cost: 5, icon: '🍩' },
+            { name: 'McDonald’s Lunch', cost: 12, icon: '🍔' },
+            { name: 'Panda Express Lunch', cost: 18, icon: '🥡' },
+            { name: 'Convert to Cash ($1)', cost: 2, icon: '💵' },
+          ].map(item => (
+            <div key={item.name} style={{ background: 'white', border: '2px solid #c4b5fd', borderRadius: 12, padding: '0.75rem', textAlign: 'center' }}>
               <div style={{ fontSize: '1.75rem' }}>{item.icon}</div>
-              <div style={{ fontSize: '0.8rem', fontWeight: '500', margin: '0.25rem 0', lineHeight: '1.2' }}>{item.name}</div>
-              <div style={{ color: '#7c3aed', fontWeight: '600', fontSize: '0.9rem' }}>{item.cost} 💎</div>
-              <button
-                onClick={() => purchaseItem(item.name, item.cost, item.icon)}
-                disabled={emeralds < item.cost}
-                style={{
-                  marginTop: '0.5rem',
-                  background: emeralds >= item.cost ? '#7c3aed' : '#9ca3af',
-                  color: 'white',
-                  padding: '0.35rem 0.6rem',
-                  borderRadius: '0.4rem',
-                  border: 'none',
-                  fontSize: '0.75rem',
-                  fontWeight: '500',
-                  width: '100%'
-                }}
-              >
-                Purchase
-              </button>
+              <div style={{ fontSize: '0.8rem', fontWeight: 500 }}>{item.name}</div>
+              <div style={{ color: '#7c3aed', fontWeight: 600 }}>{item.cost} 💎</div>
+              <button onClick={() => purchaseItem(item.name, item.cost, item.icon)} disabled={emeralds < item.cost} style={{ marginTop: 8, background: emeralds >= item.cost ? '#7c3aed' : '#9ca3af', color: 'white', padding: '0.35rem 0.6rem', borderRadius: 6, border: 'none', width: '100%', fontSize: '0.75rem' }}>Purchase</button>
             </div>
           ))}
         </div>
       </section>
 
-      {purchases.filter(p => !p.fulfilled).length > 0 && (
-        <section style={{ marginBottom: '2.5rem' }}>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#b45309' }}>Pending Fulfillment</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {purchases.filter(p => !p.fulfilled).map(p => (
-              <div key={p.id} style={{ background: '#fef3c7', border: '2px solid #fbbf24', borderRadius: '0.75rem', padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <span style={{ fontSize: '1.25rem', marginRight: '0.5rem' }}>{p.icon}</span>
-                  <strong>{p.name}</strong> — {p.cost} 💎
-                  <div style={{ fontSize: '0.875rem', color: '#92400e' }}>{p.purchasedAt}</div>
-                </div>
-                <button
-                  onClick={() => markFulfilled(p.id)}
-                  style={{ background: '#b45309', color: 'white', padding: '0.4rem 1rem', borderRadius: '0.5rem', border: 'none' }}
-                >
-                  Mark Fulfilled
-                </button>
-              </div>
-            ))}
+{purchases.filter(p => !p.fulfilled).length > 0 && (
+  <section style={{ marginBottom: '2.5rem' }}>
+    <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#b45309' }}>Pending Fulfillment</h2>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      {purchases.filter(p => !p.fulfilled).map(p => (
+        <div key={p.id} style={{ background: '#fef3c7', border: '2px solid #fbbf24', borderRadius: '0.75rem', padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <span style={{ fontSize: '1.25rem', marginRight: '0.5rem' }}>{p.icon}</span>
+            <strong>{p.name}</strong> — {p.cost} 💎
+            <div style={{ fontSize: '0.875rem', color: '#92400e' }}>{p.purchasedAt}</div>
           </div>
-        </section>
-      )}
-
+          <button
+            onClick={() => setPurchases(prev => prev.map(x => x.id === p.id ? { ...x, fulfilled: true } : x))}
+            style={{ background: '#b45309', color: 'white', padding: '0.4rem 1rem', borderRadius: '0.5rem', border: 'none' }}
+          >
+            Mark Fulfilled
+          </button>
+        </div>
+      ))}
+    </div>
+  </section>
+)}
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem' }}>Overall Class Grades</h2>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '1rem' }}>Overall Class Grades</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '1rem' }}>
-          {overallGrades.map(s => (
-            <div key={s.subject} style={{ background: '#eff6ff', border: '2px solid #93c5fd', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '1rem', fontWeight: '500' }}>{s.subject}</div>
-              <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#1d4ed8', marginTop: '0.5rem' }}>{s.grade}</div>
-              <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#FFD700', marginTop: '0.5rem', textShadow: '0 0 2px #b8860b' }}>{getStars(s.grade)}</div>
+          {overall.map(s => (
+            <div key={s.subject} style={{ background: '#eff6ff', border: '2px solid #93c5fd', borderRadius: 16, padding: '1.5rem', textAlign: 'center' }}>
+              <div>{s.subject}</div>
+              <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#1d4ed8' }}>{s.grade}</div>
+              <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#FFD700' }}>{getStars(s.grade || '')}</div>
             </div>
           ))}
         </div>
       </section>
 
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#ea580c' }}>Pending</h2>
-        {pending.length === 0 ? (
-          <p style={{ color: '#6b7280' }}>Nothing pending right now.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {daysOrder.filter(day => groupedPending[day]).map(day => (
-              <div key={day} style={{ background: 'white', border: '2px solid #fdba74', borderRadius: '0.75rem', overflow: 'hidden' }}>
-                <button
-                  onClick={() => toggleDay(day)}
-                  style={{ width: '100%', textAlign: 'left', padding: '1rem 1.25rem', background: '#ffedd5', border: 'none', fontWeight: '600', fontSize: '1.1rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }}
-                >
-                  {day} <span>{openDays[day] ? '▲' : '▼'}</span>
-                </button>
-                {openDays[day] && (
-                  <div style={{ padding: '0.5rem 1rem 1rem' }}>
-                    {groupedPending[day].map(a => (
-                      <div key={a.id} style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '0.5rem', padding: '1rem', marginTop: '0.75rem' }}>
-                        <div style={{ fontWeight: '600' }}>{a.title}</div>
-                        {a.subject && <div style={{ fontSize: '0.9rem', color: '#374151' }}>{a.subject}</div>}
-                        {a.due_date && <div style={{ fontSize: '0.9rem', color: '#4b5563' }}>Due: {a.due_date}</div>}
-                        {a.grade && <div style={{ fontSize: '0.9rem', fontWeight: '600', marginTop: '0.25rem' }}>Grade: {a.grade}</div>}
-                        {a.feedback && (
-                          <div style={{ marginTop: '0.5rem', fontSize: '0.9rem', background: 'white', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fed7aa' }}>
-                            <strong>Feedback:</strong> {a.feedback}
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-                          {getPhotoList(a).map((url, i) => (
-                            <img key={i} src={url} alt={`Photo ${i+1}`} style={{ maxWidth: '120px', borderRadius: '0.4rem' }} />
-                          ))}
-                        </div>
-                        <div style={{ marginTop: '0.75rem' }}>
-                          {a.subject === 'Personal Finance' ? (
-                            <button 
-                              onClick={() => handleTurnIn(a.id)}
-                              style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: 'none', cursor: 'pointer' }}
-                            >
-                              Turn In
-                            </button>
-                          ) : (
-                            <>
-                              <input 
-                                type="file" 
-                                accept="image/*" 
-                                multiple
-                                capture="environment" 
-                                onChange={(e) => { if (e.target.files) handleUpload(a.id, e.target.files) }} 
-                                style={{ display: 'none' }} 
-                                id={`upload-${a.id}`} 
-                              />
-                              <label htmlFor={`upload-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', cursor: 'pointer', display: 'inline-block' }}>
-                                {uploading === a.id ? 'Uploading...' : 'Upload Work'}
-                              </label>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            {groupedPending['No Date'] && (
-              <div style={{ background: 'white', border: '2px solid #fdba74', borderRadius: '0.75rem', padding: '1rem' }}>
-                <strong>No Due Date</strong>
-                {groupedPending['No Date'].map(a => (
-                  <div key={a.id} style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#fff7ed', borderRadius: '0.5rem', border: '1px solid #fed7aa' }}>
-                    <div style={{ fontWeight: '600' }}>{a.title}</div>
-                    {a.subject && <div style={{ fontSize: '0.9rem', color: '#374151' }}>{a.subject}</div>}
-                    {a.grade && <div style={{ fontSize: '0.9rem', fontWeight: '600', marginTop: '0.25rem' }}>Grade: {a.grade}</div>}
-                    {a.feedback && (
-                      <div style={{ marginTop: '0.5rem', fontSize: '0.9rem', background: 'white', padding: '0.75rem', borderRadius: '0.4rem', border: '1px solid #fed7aa' }}>
-                        <strong>Feedback:</strong> {a.feedback}
-                      </div>
-                    )}
-                  </div>
+        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+          <button onClick={() => setWeekView('this')} style={{ padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none', background: weekView === 'this' ? '#ea580c' : '#e5e7eb', color: weekView === 'this' ? 'white' : '#374151', fontWeight: 600, cursor: 'pointer' }}>
+            Pending This Week
+          </button>
+          <button onClick={() => setWeekView('next')} style={{ padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none', background: weekView === 'next' ? '#ea580c' : '#e5e7eb', color: weekView === 'next' ? 'white' : '#374151', fontWeight: 600, cursor: 'pointer' }}>
+            Next Week
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+          {activeDays.map(d => (
+            <button
+              key={d.key}
+              onClick={() => setSelectedDay(d.key)}
+              style={{
+                padding: '0.4rem 0.9rem',
+                borderRadius: 999,
+                border: '2px solid #fdba74',
+                background: selectedDay === d.key ? '#ea580c' : 'white',
+                color: selectedDay === d.key ? 'white' : '#9a3412',
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontSize: '0.9rem'
+              }}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+
+        <div>
+          {(grouped[selectedDay] || []).map(a => (
+            <div key={a.id} style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '1rem', marginBottom: 12 }}>
+              <div style={{ fontWeight: 600 }}>{a.title}</div>
+              {a.subject && <div style={{ fontSize: '0.9rem' }}>{a.subject}</div>}
+              {a.due_date && <div style={{ fontSize: '0.9rem' }}>Due: {a.due_date}</div>}
+              {a.grade && <div style={{ fontWeight: 600 }}>Grade: {a.grade}</div>}
+              {a.feedback && <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}><strong>Feedback:</strong> {a.feedback}</div>}
+              {a.attachments?.length ? (
+                <div style={{ marginTop: 8 }}>
+                  <strong>Worksheets</strong>
+                  {a.attachments.map(att => signedUrls[att.path] && (
+                    <a key={att.path} href={signedUrls[att.path]} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 4 }}>📄 {att.name}</a>
+                  ))}
+                </div>
+              ) : null}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {(a.photo_paths || []).concat(a.photo_url && !(a.photo_paths || []).includes(a.photo_url) ? [a.photo_url] : []).map((url, i) => (
+                  <a key={i} href={url} target="_blank" rel="noreferrer"><img src={url} alt="" style={{ maxWidth: 120, borderRadius: 6 }} /></a>
                 ))}
               </div>
-            )}
-          </div>
-        )}
+              <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {a.subject === 'Personal Finance' || (a.subject === 'Spanish 1' && a.title.toLowerCase().includes('duolingo')) ? (
+                  <>
+                    <button onClick={() => handleTurnIn(a.id)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                      {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
+                    </button>
+                    {a.title.toLowerCase().includes('duolingo') && (
+                      <button onClick={() => handleSkipToday(a.id, selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                        Skip {selectedDay}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <input type="file" accept="image/*" multiple onChange={e => e.target.files && handleUpload(a.id, e.target.files)} style={{ display: 'none' }} id={`up-${a.id}`} />
+                    <label htmlFor={`up-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, cursor: 'pointer' }}>
+                      {uploading === a.id ? uploadProgress || 'Uploading...' : 'Upload Work'}
+                    </label>
+                  </>
+                )}
+                {a.title === 'Weekly Exercise Log' && (
+                  <button onClick={() => handleSkipToday(a.id, selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                    Skip {selectedDay}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {(grouped[selectedDay] || []).length === 0 && <p style={{ color: '#6b7280' }}>Nothing pending for this day.</p>}
+        </div>
       </section>
 
       <section>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1rem', color: '#16a34a' }}>This Week’s Completed</h2>
-        {thisWeekCompleted.length === 0 ? (
-          <p style={{ color: '#6b7280' }}>No completed work this week.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {thisWeekCompleted.map(a => (
-              <div key={a.id} style={{ background: '#dcfce7', border: '2px solid #86efac', borderRadius: '0.75rem', padding: '1.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <div style={{ fontWeight: '600', fontSize: '1.25rem' }}>{a.title}</div>
-                  {a.grade && <div style={{ fontSize: '1.875rem', fontWeight: 'bold', color: '#15803d' }}>{a.grade}</div>}
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '1rem', color: '#16a34a' }}>This Week’s Completed</h2>
+        {thisWeekCompleted.map(a => (
+          <div key={a.id} style={{ background: '#dcfce7', border: '2px solid #86efac', borderRadius: 12, padding: '1.5rem', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ fontWeight: 600, fontSize: '1.25rem' }}>{a.title}</div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.8rem', color: '#6b7280' }}>
+                  {a.submitted_at ? `Submitted ${formatNYDateTime(a.submitted_at)}` : a.completed_date ? `Submitted ${formatNYDate(a.completed_date)}` : ''}
                 </div>
-                {a.subject && <div style={{ fontSize: '1rem', color: '#374151', marginTop: '0.25rem' }}>{a.subject}</div>}
-                {a.feedback && (
-                  <div style={{ marginTop: '1rem', background: 'white', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #bbf7d0' }}>
-                    <strong>Feedback:</strong> {a.feedback}
-                  </div>
-                )}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
-                  {getPhotoList(a).map((url, i) => (
-                    <img key={i} src={url} alt={`Photo ${i+1}`} style={{ maxWidth: '120px', borderRadius: '0.4rem' }} />
-                  ))}
-                </div>
+                {a.grade && <div style={{ fontSize: '1.875rem', fontWeight: 'bold', color: '#15803d' }}>{a.grade}</div>}
               </div>
-            ))}
+            </div>
+            {a.subject && <div>{a.subject}</div>}
+            {a.feedback && <div style={{ background: 'white', padding: '1rem', borderRadius: 8, marginTop: 12 }}><strong>Feedback:</strong> {a.feedback}</div>}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              {(a.photo_paths || []).concat(a.photo_url && !(a.photo_paths || []).includes(a.photo_url) ? [a.photo_url] : []).map((url, i) => (
+                <a key={i} href={url} target="_blank" rel="noreferrer"><img src={url} alt="" style={{ maxWidth: 120, borderRadius: 6 }} /></a>
+              ))}
+            </div>
           </div>
-        )}
+        ))}
       </section>
     </main>
   )
