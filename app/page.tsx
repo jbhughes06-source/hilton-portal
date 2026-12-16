@@ -4,6 +4,17 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useRouter } from 'next/navigation'
 
+const subjectColors: Record<string, string> = {
+  'Algebra 2': '#2563EB',
+  'Chemistry': '#16A34A',
+  'Spanish 1': '#EA580C',
+  'Rhetoric of Journalism': '#92400E',
+  'Health & Life Skills': '#DC2626',
+  'Economics': '#0D9488',
+  'Personal Finance': '#7C3AED',
+}
+const getSubjectColor = (subject: string | null) => subjectColors[subject || ''] || '#6B7280'
+
 type Assignment = {
   id: string
   title: string
@@ -98,6 +109,16 @@ export default function Home() {
   const saved = localStorage.getItem('hilton-purchases')
   return saved ? JSON.parse(saved) : []
 })
+
+const [pendingView, setPendingView] = useState<'day' | 'subject'>(() => {
+  if (typeof window === 'undefined') return 'day'
+  return (localStorage.getItem('pending-view') as 'day' | 'subject') || 'day'
+})
+
+useEffect(() => {
+  localStorage.setItem('pending-view', pendingView)
+}, [pendingView])
+
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
   const [weekView, setWeekView] = useState<'this' | 'next'>('this')
   const [selectedDay, setSelectedDay] = useState('Monday')
@@ -298,6 +319,16 @@ injectWeekly(exercise, nextWeekDays)
 injectWeekly(duolingo, thisWeekDays)
 injectWeekly(duolingo, nextWeekDays)
 
+Object.keys(grouped).forEach(dateKey => {
+  grouped[dateKey] = sortAssignments(
+    grouped[dateKey].filter(a => {
+      if (!a.skipped_dates?.length) return true
+console.log('dateKey:', dateKey, 'skipped:', a.skipped_dates)
+      return !a.skipped_dates.includes(dateKey)
+    })
+  )
+})
+
 // Hide weekly cards on days that have been skipped
 Object.keys(grouped).forEach(dateKey => {
   grouped[dateKey] = sortAssignments(
@@ -362,7 +393,7 @@ Object.keys(grouped).forEach(dateKey => {
             { name: 'McDonald’s Lunch', cost: 12, icon: '🍔' },
             { name: 'Panda Express Lunch', cost: 18, icon: '🥡' },
             { name: 'Convert to Cash ($1)', cost: 2, icon: '💵' },
-          ].map(item => (
+          ].sort((a, b) => a.cost - b.cost).map(item => (
             <div key={item.name} style={{ background: 'white', border: '2px solid #c4b5fd', borderRadius: 12, padding: '0.75rem', textAlign: 'center' }}>
               <div style={{ fontSize: '1.75rem' }}>{item.icon}</div>
               <div style={{ fontSize: '0.8rem', fontWeight: 500 }}>{item.name}</div>
@@ -408,41 +439,67 @@ Object.keys(grouped).forEach(dateKey => {
         </div>
       </section>
 
-      <section style={{ marginBottom: '2.5rem' }}>
-        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-          <button onClick={() => setWeekView('this')} style={{ padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none', background: weekView === 'this' ? '#ea580c' : '#e5e7eb', color: weekView === 'this' ? 'white' : '#374151', fontWeight: 600, cursor: 'pointer' }}>
-            Pending This Week
-          </button>
-          <button onClick={() => setWeekView('next')} style={{ padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none', background: weekView === 'next' ? '#ea580c' : '#e5e7eb', color: weekView === 'next' ? 'white' : '#374151', fontWeight: 600, cursor: 'pointer' }}>
-            Next Week
-          </button>
-        </div>
+      
 
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-          {activeDays.map(d => (
-            <button
-              key={d.key}
-              onClick={() => setSelectedDay(d.key)}
-              style={{
-                padding: '0.4rem 0.9rem',
-                borderRadius: 999,
-                border: '2px solid #fdba74',
-                background: selectedDay === d.key ? '#ea580c' : 'white',
-                color: selectedDay === d.key ? 'white' : '#9a3412',
-                fontWeight: 600,
-                cursor: 'pointer',
-                fontSize: '0.9rem'
-              }}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
+<section style={{ marginBottom: '2.5rem' }}>
+  <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+    <button onClick={() => setPendingView('day')} style={{ padding: '0.6rem 1.4rem', borderRadius: 8, border: 'none', background: pendingView === 'day' ? '#1f2937' : '#e5e7eb', color: pendingView === 'day' ? 'white' : '#374151', fontWeight: 600, fontSize: '1rem', cursor: 'pointer' }}>
+      By Day
+    </button>
+    <button onClick={() => setPendingView('subject')} style={{ padding: '0.6rem 1.4rem', borderRadius: 8, border: 'none', background: pendingView === 'subject' ? '#1f2937' : '#e5e7eb', color: pendingView === 'subject' ? 'white' : '#374151', fontWeight: 600, fontSize: '1rem', cursor: 'pointer' }}>
+      By Subject
+    </button>
+    <button onClick={() => setWeekView('this')} style={{ padding: '0.6rem 1.4rem', borderRadius: 8, border: 'none', background: weekView === 'this' ? '#ea580c' : '#e5e7eb', color: weekView === 'this' ? 'white' : '#374151', fontWeight: 600, fontSize: '1rem', cursor: 'pointer' }}>
+      Pending This Week
+    </button>
+    <button onClick={() => setWeekView('next')} style={{ padding: '0.6rem 1.4rem', borderRadius: 8, border: 'none', background: weekView === 'next' ? '#ea580c' : '#e5e7eb', color: weekView === 'next' ? 'white' : '#374151', fontWeight: 600, fontSize: '1rem', cursor: 'pointer' }}>
+      Next Week
+    </button>
+  </div>
 
+  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+    {activeDays.map(d => (
+      <button
+        key={d.key}
+        onClick={() => setSelectedDay(d.key)}
+        style={{
+          padding: '0.4rem 0.9rem',
+          borderRadius: 999,
+          border: '2px solid #fdba74',
+          background: selectedDay === d.key ? '#ea580c' : 'white',
+          color: selectedDay === d.key ? 'white' : '#9a3412',
+          fontWeight: 600,
+          cursor: 'pointer',
+          fontSize: '0.9rem'
+        }}
+      >
+        {d.label}
+      </button>
+    ))}
+  </div>
+
+  {/* rest of the day cards continue here */}
         <div>
           {(grouped[selectedDay] || []).map(a => (
-            <div key={a.id} style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '1rem', marginBottom: 12 }}>
+            <div key={a.id} style={{ 
+  background: '#fff7ed', 
+  borderLeft: `6px solid ${getSubjectColor(a.subject)}`, 
+  borderRadius: 8, 
+  padding: '1rem', 
+  marginBottom: 12 
+}}>
               <div style={{ fontWeight: 600 }}>{a.title}</div>
+
+<span style={{ 
+  fontSize: '0.75rem', 
+  background: getSubjectColor(a.subject), 
+  color: 'white', 
+  padding: '0.15rem 0.5rem', 
+  borderRadius: 999,
+  float: 'right'
+}}>
+  {a.subject}
+</span>
               {a.subject && <div style={{ fontSize: '0.9rem' }}>{a.subject}</div>}
               {a.due_date && <div style={{ fontSize: '0.9rem' }}>Due: {a.due_date}</div>}
               {a.grade && <div style={{ fontWeight: 600, color: '#ea580c' }}>Grade: {a.grade}</div>}
@@ -475,11 +532,7 @@ Object.keys(grouped).forEach(dateKey => {
                     <button onClick={() => handleTurnIn(a.id)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
                       {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
                     </button>
-                    {a.title.toLowerCase().includes('duolingo') && (
-                      <button onClick={() => handleSkipToday(a.id, activeDays.find(d => d.key === selectedDay)?.weekday || selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
-                        Skip {selectedDay}
-                      </button>
-                    )}
+                    
                   </>
                 ) : (
                   <>
@@ -490,10 +543,18 @@ Object.keys(grouped).forEach(dateKey => {
                   </>
                 )}
                 {a.title === 'Weekly Exercise Log' && (
-                  <button onClick={() => handleSkipToday(a.id, selectedDay)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
-                    Skip {selectedDay}
-                  </button>
-                )}
+  <button 
+    onClick={() => {
+      const weekday = activeDays.find(d => d.key === selectedDay)?.weekday 
+        || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+      handleSkipToday(a.id, weekday)
+    }} 
+    style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}
+  >
+    Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
+  </button>
+)}
+               
               </div>
             </div>
           ))}
