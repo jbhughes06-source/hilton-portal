@@ -457,109 +457,195 @@ Object.keys(grouped).forEach(dateKey => {
     </button>
   </div>
 
-  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-    {activeDays.map(d => (
-      <button
-        key={d.key}
-        onClick={() => setSelectedDay(d.key)}
-        style={{
-          padding: '0.4rem 0.9rem',
-          borderRadius: 999,
-          border: '2px solid #fdba74',
-          background: selectedDay === d.key ? '#ea580c' : 'white',
-          color: selectedDay === d.key ? 'white' : '#9a3412',
-          fontWeight: 600,
-          cursor: 'pointer',
-          fontSize: '0.9rem'
-        }}
-      >
-        {d.label}
-      </button>
-    ))}
-  </div>
+  
+{pendingView === 'day' && (
+  <>
+    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+      {activeDays.map(d => (
+        <button
+          key={d.key}
+          onClick={() => setSelectedDay(d.key)}
+          style={{
+            padding: '0.4rem 0.9rem',
+            borderRadius: 999,
+            border: '2px solid #fdba74',
+            background: selectedDay === d.key ? '#ea580c' : 'white',
+            color: selectedDay === d.key ? 'white' : '#9a3412',
+            fontWeight: 600,
+            cursor: 'pointer',
+            fontSize: '0.9rem'
+          }}
+        >
+          {d.label}
+        </button>
+      ))}
+    </div>
 
-  {/* rest of the day cards continue here */}
-        <div>
-          {(grouped[selectedDay] || []).map(a => (
-            <div key={a.id} style={{ 
-  background: '#fff7ed', 
-  borderLeft: `6px solid ${getSubjectColor(a.subject)}`, 
-  borderRadius: 8, 
-  padding: '1rem', 
-  marginBottom: 12 
-}}>
-              <div style={{ fontWeight: 600 }}>{a.title}</div>
-
-<span style={{ 
-  fontSize: '0.75rem', 
-  background: getSubjectColor(a.subject), 
-  color: 'white', 
-  padding: '0.15rem 0.5rem', 
-  borderRadius: 999,
-  float: 'right'
-}}>
-  {a.subject}
-</span>
-              {a.subject && <div style={{ fontSize: '0.9rem' }}>{a.subject}</div>}
-              {a.due_date && <div style={{ fontSize: '0.9rem' }}>Due: {a.due_date}</div>}
-              {a.grade && <div style={{ fontWeight: 600, color: '#ea580c' }}>Grade: {a.grade}</div>}
-              {a.feedback && (
-  <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}>
-    <strong>
-      {(a.grade || a.status === 'completed' || a.title.toLowerCase().includes('feedback'))
-        ? 'Feedback:'
-        : 'Instructions:'}
-    </strong>{' '}
-    {a.feedback}
-  </div>
-)}
-              {a.attachments?.length ? (
-                <div style={{ marginTop: 8 }}>
-                  <strong>Worksheets</strong>
-                  {a.attachments.map(att => signedUrls[att.path] && (
-                    <a key={att.path} href={signedUrls[att.path]} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 4 }}>📄 {att.name}</a>
-                  ))}
-                </div>
-              ) : null}
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                {(a.photo_paths || []).concat(a.photo_url && !(a.photo_paths || []).includes(a.photo_url) ? [a.photo_url] : []).map((url, i) => (
-                  <a key={i} href={url} target="_blank" rel="noreferrer"><img src={url} alt="" style={{ maxWidth: 120, borderRadius: 6 }} /></a>
-                ))}
-              </div>
-              <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {a.subject === 'Personal Finance' || (a.subject === 'Spanish 1' && a.title.toLowerCase().includes('duolingo')) ? (
-                  <>
-                    <button onClick={() => handleTurnIn(a.id)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
-                      {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
-                    </button>
-                    
-                  </>
-                ) : (
-                  <>
-                    <input type="file" accept="image/*" multiple onChange={e => e.target.files && handleUpload(a.id, e.target.files)} style={{ display: 'none' }} id={`up-${a.id}`} />
-                    <label htmlFor={`up-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, cursor: 'pointer' }}>
-                      {uploading === a.id ? uploadProgress || 'Uploading...' : 'Upload Work'}
-                    </label>
-                  </>
-                )}
-                {a.title === 'Weekly Exercise Log' && (
-  <button 
-    onClick={() => {
-      const weekday = activeDays.find(d => d.key === selectedDay)?.weekday 
-        || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
-      handleSkipToday(a.id, weekday)
-    }} 
-    style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}
-  >
-    Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
-  </button>
-)}
-               
-              </div>
+    <div>
+      {(grouped[selectedDay] || []).map(a => (
+        <div key={a.id} style={{ background: '#fff7ed', borderLeft: `6px solid ${getSubjectColor(a.subject)}`, borderRadius: 8, padding: '1rem', marginBottom: 12 }}>
+          <div style={{ fontWeight: 600 }}>{a.title}</div>
+          <span style={{ fontSize: '0.75rem', background: getSubjectColor(a.subject), color: 'white', padding: '0.15rem 0.5rem', borderRadius: 999, float: 'right' }}>
+            {a.subject}
+          </span>
+          {a.due_date && <div style={{ fontSize: '0.9rem' }}>Due: {a.due_date}</div>}
+          {a.grade && <div style={{ fontWeight: 600, color: '#ea580c' }}>Grade: {a.grade}</div>}
+          {a.feedback && (
+            <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}>
+              <strong>{(a.grade || a.status === 'completed' || a.title.toLowerCase().includes('feedback')) ? 'Feedback:' : 'Instructions:'}</strong>{' '}
+              {a.feedback}
             </div>
-          ))}
-          {(grouped[selectedDay] || []).length === 0 && <p style={{ color: '#6b7280' }}>Nothing pending for this day.</p>}
+          )}
+          {a.attachments?.length ? (
+            <div style={{ marginTop: 8 }}>
+              <strong>Worksheets</strong>
+              {a.attachments.map(att => signedUrls[att.path] && (
+                <a key={att.path} href={signedUrls[att.path]} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 4 }}>📄 {att.name}</a>
+              ))}
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            {(a.photo_paths || []).concat(a.photo_url && !(a.photo_paths || []).includes(a.photo_url) ? [a.photo_url] : []).map((url, i) => (
+              <a key={i} href={url} target="_blank" rel="noreferrer"><img src={url} alt="" style={{ maxWidth: 120, borderRadius: 6 }} /></a>
+            ))}
+          </div>
+          <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {a.subject === 'Personal Finance' || (a.subject === 'Spanish 1' && a.title.toLowerCase().includes('duolingo')) ? (
+              <>
+                <button onClick={() => handleTurnIn(a.id)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                  {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
+                </button>
+                {a.title.toLowerCase().includes('duolingo') && (
+                  <button onClick={() => {
+                    const weekday = activeDays.find(d => d.key === selectedDay)?.weekday || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+                    handleSkipToday(a.id, weekday)
+                  }} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                    Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <input type="file" accept="image/*" multiple onChange={e => e.target.files && handleUpload(a.id, e.target.files)} style={{ display: 'none' }} id={`up-${a.id}`} />
+                <label htmlFor={`up-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, cursor: 'pointer' }}>
+                  {uploading === a.id ? uploadProgress || 'Uploading...' : 'Upload Work'}
+                </label>
+              </>
+            )}
+            {a.title === 'Weekly Exercise Log' && (
+              <button onClick={() => {
+                const weekday = activeDays.find(d => d.key === selectedDay)?.weekday || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+                handleSkipToday(a.id, weekday)
+              }} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
+              </button>
+            )}
+          </div>
         </div>
+      ))}
+      {(grouped[selectedDay] || []).length === 0 && <p style={{ color: '#6b7280' }}>Nothing pending for this day.</p>}
+    </div>
+  </>
+)}
+
+{pendingView === 'subject' && (
+  <div>
+    {['Algebra 2', 'Chemistry', 'Spanish 1', 'Rhetoric of Journalism', 'Health & Life Skills', 'Economics', 'Personal Finance']
+      .concat(
+        Array.from(new Set(pending.map(a => a.subject).filter(Boolean) as string[]))
+          .filter(s => !['Algebra 2','Chemistry','Spanish 1','Rhetoric of Journalism','Health & Life Skills','Economics','Personal Finance'].includes(s))
+      )
+      .map(subject => {
+        const cards = pending
+          .filter(a => a.subject === subject && a.title !== 'Overall class grade')
+          .sort((a, b) => {
+            if (!a.due_date) return 1
+            if (!b.due_date) return -1
+            return a.due_date.localeCompare(b.due_date) || a.title.localeCompare(b.title)
+          })
+        if (cards.length === 0) return null
+        const color = getSubjectColor(subject)
+        return (
+          <details key={subject} open style={{ marginBottom: '1rem', background: 'white', borderRadius: 12 }}>
+            <summary style={{ padding: '1rem', fontWeight: 600, cursor: 'pointer', background: `${color}15`, color }}>
+              {subject} ({cards.length})
+            </summary>
+            <div style={{ padding: '0.5rem 1rem 1rem' }}>
+              {cards.map(a => (
+                <div key={a.id} style={{ background: '#fff7ed', borderLeft: `6px solid ${color}`, borderRadius: 8, padding: '1rem', marginTop: 12 }}>
+                  <div style={{ fontWeight: 600 }}>{a.title}</div>
+                  {a.due_date && (
+                    <div style={{ fontSize: '0.9rem' }}>
+                      Due {parseLocalDate(a.due_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    </div>
+                  )}
+                  {a.grade && <div style={{ fontWeight: 600, color: '#ea580c' }}>Grade: {a.grade}</div>}
+                  {a.feedback && (
+                    <div style={{ background: 'white', padding: '0.75rem', borderRadius: 6, marginTop: 8 }}>
+                      <strong>
+                        {(a.grade || a.status === 'completed' || a.title.toLowerCase().includes('feedback'))
+                          ? 'Feedback:'
+                          : 'Instructions:'}
+                      </strong>{' '}
+                      {a.feedback}
+                    </div>
+                  )}
+                  {a.attachments?.length ? (
+                    <div style={{ marginTop: 8 }}>
+                      <strong>Worksheets</strong>
+                      {a.attachments.map(att => signedUrls[att.path] && (
+                        <a key={att.path} href={signedUrls[att.path]} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 4 }}>📄 {att.name}</a>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                    {(a.photo_paths || []).concat(a.photo_url && !(a.photo_paths || []).includes(a.photo_url) ? [a.photo_url] : []).map((url, i) => (
+                      <a key={i} href={url} target="_blank" rel="noreferrer"><img src={url} alt="" style={{ maxWidth: 120, borderRadius: 6 }} /></a>
+                    ))}
+                  </div>
+                  <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {a.subject === 'Personal Finance' || (a.subject === 'Spanish 1' && a.title.toLowerCase().includes('duolingo')) ? (
+                      <>
+                        <button onClick={() => handleTurnIn(a.id)} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                          {a.title.toLowerCase().includes('duolingo') ? 'Completed' : 'Turn In'}
+                        </button>
+                        {a.title.toLowerCase().includes('duolingo') && (
+                          <button onClick={() => {
+                            const weekday = activeDays.find(d => d.key === selectedDay)?.weekday || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+                            handleSkipToday(a.id, weekday)
+                          }} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                            Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <input type="file" accept="image/*" multiple onChange={e => e.target.files && handleUpload(a.id, e.target.files)} style={{ display: 'none' }} id={`up-${a.id}`} />
+                        <label htmlFor={`up-${a.id}`} style={{ background: uploading === a.id ? '#9ca3af' : '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, cursor: 'pointer' }}>
+                          {uploading === a.id ? uploadProgress || 'Uploading...' : 'Upload Work'}
+                        </label>
+                      </>
+                    )}
+                    {a.title === 'Weekly Exercise Log' && (
+                      <button onClick={() => {
+                        const weekday = activeDays.find(d => d.key === selectedDay)?.weekday || new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })
+                        handleSkipToday(a.id, weekday)
+                      }} style={{ background: '#ea580c', color: 'white', padding: '0.5rem 1.25rem', borderRadius: 8, border: 'none' }}>
+                        Skip {activeDays.find(d => d.key === selectedDay)?.weekday || 'day'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        )
+      })}
+  </div>
+)}
+
+  
+              
       </section>
 
       <section>
